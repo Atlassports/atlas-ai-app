@@ -857,6 +857,38 @@
   await loadVideos();
 
   // ------------------------------------------------------------------
+  // Live updates: the pipeline flips the videos row
+  // pending -> processing -> processed. Refresh the list when that
+  // happens so the report buttons appear without a manual refresh.
+  // Falls back to 15s polling if Realtime isn't enabled on videos.
+  // (Supabase: Database -> Replication -> enable `videos` on
+  // supabase_realtime, or run:
+  //   ALTER PUBLICATION supabase_realtime ADD TABLE videos;)
+  // ------------------------------------------------------------------
+  (function liveVideos() {
+    let realtimeOk = false;
+    try {
+      const channel = supabaseClient
+        .channel('videos-' + user.id)
+        .on('postgres_changes',
+          { event: '*', schema: 'public', table: 'videos',
+            filter: 'user_id=eq.' + user.id },
+          () => { loadVideos().catch((e) => console.error(e)); })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') realtimeOk = true;
+        });
+      window.addEventListener('beforeunload', () => {
+        supabaseClient.removeChannel(channel);
+      });
+    } catch (e) {
+      console.error('realtime unavailable, using polling', e);
+    }
+    setInterval(() => {
+      if (!realtimeOk) loadVideos().catch(() => {});
+    }, 15000);
+  })();
+
+  // ------------------------------------------------------------------
   // Atlas Chat — locked for non-subscribers
   // ------------------------------------------------------------------
   (function initChat() {
