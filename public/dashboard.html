@@ -210,6 +210,17 @@
   background: radial-gradient(circle at 50% 46%, rgba(220,59,42,0.15), transparent 60%), var(--ink-1);
 }
 .upload-zone.disabled { opacity: 0.6; }
+.player-fields { margin-top: 22px; text-align: left; }
+.pf-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.pf-title span { font-weight: 400; opacity: 0.65; }
+.pf-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.pf-row label { flex: 1 1 90px; font-size: 12px; opacity: 0.9; display: flex; flex-direction: column; gap: 5px; }
+.pf-row input, .pf-row select {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--rule-2);
+  background: var(--ink-1); color: inherit; font-size: 14px; width: 100%;
+}
+.pf-h { display: flex; gap: 6px; }
+.pf-h input { flex: 1; }
 .uz-ring {
   width: 74px; height: 74px; margin: 0 auto 20px;
   border: 2px solid var(--red); border-radius: 50%;
@@ -408,6 +419,30 @@
           <input type="file" id="fileInput" accept="video/*" style="display:none;">
           <button class="btn btn-line" id="uploadBtn">Choose video file</button>
           <p>MP4 or MOV — drag one in, or pick a file. We'll process it and add the report here.</p>
+          <div class="player-fields">
+            <div class="pf-title">Player details <span>— optional, makes the report more accurate (stride scores are adjusted for age &amp; size)</span></div>
+            <div class="pf-row">
+              <label>Age
+                <input type="number" id="pfAge" min="4" max="60" inputmode="numeric" placeholder="14">
+              </label>
+              <label>Sex
+                <select id="pfSex">
+                  <option value="">—</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </label>
+              <label>Height
+                <span class="pf-h">
+                  <input type="number" id="pfFt" min="2" max="7" inputmode="numeric" placeholder="ft">
+                  <input type="number" id="pfIn" min="0" max="11" inputmode="numeric" placeholder="in">
+                </span>
+              </label>
+              <label>Weight (lbs)
+                <input type="number" id="pfWeight" min="30" max="450" inputmode="numeric" placeholder="130">
+              </label>
+            </div>
+          </div>
         </div>
 
         <div class="atlas-tip">
@@ -706,11 +741,28 @@
     if (uploadError) {
       alert('Upload failed: ' + uploadError.message);
     } else {
-      await supabaseClient.from('videos').insert({
-        user_id: user.id,
-        file_path: path,
-        status: 'pending'
-      });
+      // Optional player details (age / sex / height / weight): included only
+      // when filled in. If the insert fails (e.g. columns not migrated yet),
+      // fall back to the plain insert so an upload never breaks over these.
+      const row = { user_id: user.id, file_path: path, status: 'pending' };
+      const age = parseInt(document.getElementById('pfAge').value, 10);
+      if (!isNaN(age)) row.player_age = age;
+      const sex = document.getElementById('pfSex').value;
+      if (sex) row.player_sex = sex;
+      const ft = parseInt(document.getElementById('pfFt').value, 10);
+      const inch = parseInt(document.getElementById('pfIn').value, 10);
+      if (!isNaN(ft) || !isNaN(inch)) {
+        row.player_height_cm = Math.round(((isNaN(ft) ? 0 : ft) * 12 + (isNaN(inch) ? 0 : inch)) * 2.54 * 10) / 10;
+      }
+      const lbs = parseFloat(document.getElementById('pfWeight').value);
+      if (!isNaN(lbs)) row.player_weight_kg = Math.round(lbs * 0.4536 * 10) / 10;
+
+      const { error: rowError } = await supabaseClient.from('videos').insert(row);
+      if (rowError) {
+        await supabaseClient.from('videos').insert({
+          user_id: user.id, file_path: path, status: 'pending'
+        });
+      }
       await loadVideos();
     }
     uploadBtn.disabled = false;
@@ -812,6 +864,22 @@
     return row;
   }
 
+  // Pre-fill the optional player-details fields from the player's most
+  // recent upload that has them, so returning players just confirm.
+  function prefillPlayerFields(videos) {
+    const src = (videos || []).find(v => v.player_age || v.player_sex || v.player_height_cm || v.player_weight_kg);
+    if (!src) return;
+    const set = (id, val) => { const el = document.getElementById(id); if (el && !el.value && val != null) el.value = val; };
+    set('pfAge', src.player_age);
+    set('pfSex', src.player_sex);
+    if (src.player_height_cm) {
+      const totalIn = Math.round(src.player_height_cm / 2.54);
+      set('pfFt', Math.floor(totalIn / 12));
+      set('pfIn', totalIn % 12);
+    }
+    if (src.player_weight_kg) set('pfWeight', Math.round(src.player_weight_kg / 0.4536));
+  }
+
   async function loadVideos() {
     const { data: videos } = await supabaseClient
       .from('videos')
@@ -820,6 +888,7 @@
       .order('created_at', { ascending: false });
 
     const all = videos || [];
+    prefillPlayerFields(all);
     document.getElementById('videoCount').textContent = all.length;
     document.getElementById('navReportCount').textContent = all.length || '';
 
