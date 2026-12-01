@@ -443,6 +443,44 @@
               </label>
             </div>
           </div>
+          <div class="player-fields">
+            <div class="pf-title">Video stats panel <span>— pick the 3 live gauges shown on your annotated video</span></div>
+            <div class="pf-row">
+              <label>Stat 1
+                <select id="hud1">
+                  <option value="knee_bend" selected>Knee Bend</option>
+                  <option value="body_lean">Body Lean</option>
+                  <option value="balance">Balance</option>
+                  <option value="hip_drive">Hip Drive</option>
+                  <option value="shin_drive">Shin Drive</option>
+                  <option value="arm_swing">Arm Swing</option>
+                  <option value="head_still">Head Still</option>
+                </select>
+              </label>
+              <label>Stat 2
+                <select id="hud2">
+                  <option value="knee_bend">Knee Bend</option>
+                  <option value="body_lean" selected>Body Lean</option>
+                  <option value="balance">Balance</option>
+                  <option value="hip_drive">Hip Drive</option>
+                  <option value="shin_drive">Shin Drive</option>
+                  <option value="arm_swing">Arm Swing</option>
+                  <option value="head_still">Head Still</option>
+                </select>
+              </label>
+              <label>Stat 3
+                <select id="hud3">
+                  <option value="knee_bend">Knee Bend</option>
+                  <option value="body_lean">Body Lean</option>
+                  <option value="balance" selected>Balance</option>
+                  <option value="hip_drive">Hip Drive</option>
+                  <option value="shin_drive">Shin Drive</option>
+                  <option value="arm_swing">Arm Swing</option>
+                  <option value="head_still">Head Still</option>
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div class="atlas-tip">
@@ -757,6 +795,13 @@
       const lbs = parseFloat(document.getElementById('pfWeight').value);
       if (!isNaN(lbs)) row.player_weight_kg = Math.round(lbs * 0.4536 * 10) / 10;
 
+      // Chosen HUD gauges for the annotated video (defaults match the
+      // renderer's, so this is only stored to remember the picks; the
+      // pipeline validates and de-duplicates them).
+      const hud = ['hud1', 'hud2', 'hud3']
+        .map(id => document.getElementById(id).value).filter(Boolean);
+      if (hud.length) row.hud_stats = hud.join(',');
+
       const { error: rowError } = await supabaseClient.from('videos').insert(row);
       if (rowError) {
         await supabaseClient.from('videos').insert({
@@ -878,6 +923,14 @@
       set('pfIn', totalIn % 12);
     }
     if (src.player_weight_kg) set('pfWeight', Math.round(src.player_weight_kg / 0.4536));
+    const hudSrc = (videos || []).find(v => v.hud_stats);
+    if (hudSrc) {
+      const picks = String(hudSrc.hud_stats).split(',');
+      ['hud1', 'hud2', 'hud3'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el && picks[i]) el.value = picks[i].trim();
+      });
+    }
   }
 
   async function loadVideos() {
